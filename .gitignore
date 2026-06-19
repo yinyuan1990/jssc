@@ -1,0 +1,11 @@
+.godot/
+
+# Godot generated/editor-local files
+*.tmp
+*.translation
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

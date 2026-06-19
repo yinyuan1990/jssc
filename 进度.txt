@@ -1,0 +1,144 @@
+卡住了 
+
+2. 头像太大盖住下注区 —— 加 expand_mode = EXPAND_IGNORE_SIZE（之前 TextureRect 按原图尺寸撑大了），固定 50。
+
+头像已是 50，但缺 expand_mode（这才是被原图撑大的根因）。按实际内容改。
+
+	avatar_rect.size = Vector2(50, 50)
+	avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE  # 关键: 不按原图尺寸撑大
+	avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+3. 赛车直接跑到终点 —— 比赛阶段应在中段来回跑（像网页 animate()），只有开奖才冲线归位。加中段巡游逻辑。先加常量+变量。
+
+const CAR_W := 60.0
+const MID_LEFT := 320.0       # 比赛中巡游带左界
+const MID_RIGHT := 1000.0     # 比赛中巡游带右界
+var flames: Array = []        # 每辆车的加速尾焰(在车尾=右侧)
+var car_anim_target: Array = []  # 比赛中每辆车的随机巡游目标 x
+var retarget_acc := 0.0       # 重新随机目标的计时
+		car_target.append(START_X)
+		car_anim_target.append(START_X)
+Now rewrite the racing movement in _process to mill within the mid band instead of rushing to finish:
+
+				set_phase_text("等待开局 %ds" % max(time_left, 0))
+	# 比赛中车辆向左抖动前进(观赏) + 尾焰加速效果
+	# 比赛中: 车辆在中段巡游(随机目标来回跑, 不冲到终点), 开奖才归位。仿网页 animate()。
+	if racing:
+开局时给车设中段目标并重置计时（让车从右侧驶入巡游）。
+
+	_reset_cars()
+	retarget_acc = 0.0
+	for i in range(car_anim_target.size()):
+		car_anim_target[i] = rng.randf_range(MID_LEFT, MID_RIGHT)
+4. 金币动画/资源 —— 我先把金币做成"赌场筹码"样式（仿百人德州），但 html_racing 资源里没有金币/筹码图。我把飞入的筹码做得更像 Cocos 那种，并支持你给我一张真实金币图就直接换上。
+
+先优化筹码外观（双层圆环 + 面值）：
+
+		return
+	var coin := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 0.82, 0.2)
+调整筹码居中偏移（筹码现在 30px）。
+
+	var btn: Button = car_buttons[car_no - 1]
+	var target := btn.global_position + btn.size / 2 - Vector2(13, 13)
+	var target := btn.global_position + btn.size / 2 - Vector2(15, 15)
+	coin.global_position = start
+4 项全部改完（都是 Godot 客户端，重新加载工程即可）：
+
+车朝向 —— 去掉 flip_h 翻转，车头朝左（与右→左跑一致）。
+头像太大盖住昵称/金币 —— 根因是 TextureRect 默认按原图尺寸撑大；已加 expand_mode = EXPAND_IGNORE_SIZE，固定 50×50，不再撑开覆盖。
+赛车直冲终点 —— 改成仿网页 animate()：比赛阶段 10 辆车在中段随机来回巡游（每 0.6s 换随机目标、平滑趋近 + 抖动 + 尾焰），只有开奖才按服务器下发的名次冲线归位（冠军最左）。不再开局就跑到终点。
+金币动画/资源 —— 飞入物做成赌场筹码样式（红圈+金心+面值）。并且：只要你把 Cocos 那张金币/筹码图放到 E:\godot\jssc\assets\html_racing\images\coin.png（或 chip.png），代码会自动优先用它，无需再改。
+html_racing 资源里确实没有金币/筹码图，所以我先用筹码绘制兜底。你把百人德州那张金币 png 路径发我，或直接丢到 images/coin.png，我可以再按 Cocos 的飞入轨迹（抛物线/多枚喷洒）精修动画。
+
+需要我把金币飞入改成 Cocos 那种抛物线弧线 + 多枚喷洒效果吗？还是先这样跑起来看效果？
+
+先把位置改一下 第一头像需要是圆形的 头像昵称 金币放在顶部右侧  顶部区域改成200 信号灯放在左上角。 现在底部投注区域都看不到了 改好后金币飞入改成 Cocos 那种抛物线弧线 + 多枚喷洒效果吗？还是先这样跑起来看效果 金币资源也要用cocos的 。 最后在优化 赛车在中间的效果太假了 来来回回都是一样。 拖尾的图片效果没在屁股上。是超越别人的时候才出现。 
+
+明白，这次是较大的布局重排 + 动画质感优化。我分块改。先调布局常量（顶部 200 区、车道下移）。
+
+const VIEW_W := 1280.0
+const BET_H := 150.0          # 底部下注/玩家信息区高度
+const BET_H := 150.0          # 底部下注区高度(仅名次+筹码+车号按钮)
+const RACE_TOP := 0.0
+加每车独立速度/重定向状态（让赛车更自然、可超越），和拖尾速度判定。
+
+var car_anim_target: Array = []  # 比赛中每辆车的随机巡游目标 x
+var retarget_acc := 0.0       # 重新随机目标的计时
+var car_speed: Array = []     # 每辆车当前速度(px/s, 独立, 体现快慢/超越)
+var car_next_retarget: Array = []  # 每辆车下次换目标/换速的倒计时(独立)
+我读一下当前 _build_race_area 全文，整体重写（布局 + 顶部右侧玩家信息 + 圆形头像 + 信号灯左上 + 车道下移 + 初始化每车状态）。
+
+		header.position = Vector2(0, 0)
+		header.size = Vector2(VIEW_W, 44)
+		header.size = Vector2(VIEW_W, 56)
+		header.stretch_mode = TextureRect.STRETCH_SCALE
+从底部下注区移除玩家信息（已移到顶部，避免重复覆盖引用）。
+
+	# 玩家信息行: 头像 + 昵称 + 金币 + 状态
+	var info := HBoxContainer.new()
+	info.add_theme_constant_override("separation", 10)
+现在改 _process 比赛运动：每车独立速度/目标（不再整齐划一），尾焰只在"超越"时出现且贴车尾。
+
+				set_phase_text("等待开局 %ds" % max(time_left, 0))
+	# 比赛中: 车辆在中段巡游(随机目标来回跑, 不冲到终点), 开奖才归位。仿网页 animate()。
+	# 比赛中: 每辆车独立速度/目标在中段来回跑(有快有慢/能超越), 开奖才归位。
+	if racing:
+更新 _reset_cars 和 _on_game_start 重置每车状态。
+
+	for i in range(cars.size()):
+		cars[i].position.x = START_X - rng.randf_range(0, 8)
+		var x := START_X - rng.randf_range(0, 10)
+		cars[i].position.x = x
+	_reset_cars()
+	retarget_acc = 0.0
+	for i in range(car_anim_target.size()):
+	for i in range(cars.size()):
+现在把金币飞入改成 Cocos 风格：多枚 + 抛物线弧线。先读当前 _fly_coin。
+
+		return
+	# 如有真实金币/筹码图(coin.png / chip.png)优先用; 否则画一个赌场筹码样式
+	var start: Vector2 = chip_anchor.global_position + Vector2(24, 12) if chip_anchor else Vector2(VIEW_W / 2, 700)
+	var btn: Button = car_buttons[car_no - 1]
+全部改完。本轮 Godot 客户端调整（重新加载工程运行）：
+
+布局重排：
+顶部区域 200px：信号灯左上角、圆形头像+昵称+金币 放右上角（头像用 shader 圆形裁剪，EXPAND_IGNORE_SIZE 不再被原图撑大）。
+车道下移到 200 以下，赛道占 200~570。
+底部只放下注（名次下拉 + 筹码 + 10 车号按钮），玩家信息已移走，下注区不再被挤掉、能完整显示。
+赛车质感：每辆车独立速度 + 独立换目标（move_toward，有快有慢、能互相超越），不再"来来回回整齐划一"；比赛中段巡游，只有开奖才按服务器名次冲线归位。
+拖尾（尾焰）：贴在车尾（右侧），且只在"超越"时出现（比平均位置靠前且向左加速时才喷火），平时隐藏。
+金币飞入改 Cocos 风格：一次喷洒 4 枚金币，沿抛物线弧线（二次贝塞尔，向上拱起）飞入车号按钮，带缩放收尾。
+金币资源：html_racing 里没有金币图，我做了筹码绘制兜底。你把 Cocos 那张金币 png 放到 E:\godot\jssc\assets\html_racing\images\coin.png（或 chip.png），代码会自动优先用它，无需改码。把路径发我我也可以帮你拷过去。
+
+需要我继续：把金币落到按钮后做个"+金额"跳字、或赢钱时金币从中奖区飞回头像（回收动画）吗？
+
+终点那条线 是结果出来才有的 你现在是直接就有了 显得跑道很短。 中间等开奖的时间发挥的空间也不大。 有真实的金币图标你看cocos德州牛仔 牛知道了。金币最后在做。 同时名次图片你没用  E:\godot\racing\assets\html_racing\images\numbersprite.png 你看html
+
+继续。先做两个明确的：① 终点线开奖才出现（平时隐藏，跑道显得长）；② 加宽中段巡游范围（等开奖时车能跑得开）。
+
+先把终点线存为成员变量、默认隐藏。
+
+	# 终点线(左侧, 赛车右→左冲线)
+	var fin := _make_texrect(IMG + "finisher.png")
+	if fin:
+# ============================ 赛道动画区 ============================
+var finisher_line: TextureRect  # 终点线, 仅开奖冲线时显示
+var flames: Array = []        # 每辆车的加速尾焰(在车尾=右侧)
+加宽中段巡游范围（终点线隐藏后车能跑满全程）。
+
+const CAR_W := 60.0
+const MID_LEFT := 320.0       # 比赛中巡游带左界
+const MID_RIGHT := 1000.0     # 比赛中巡游带右界
+const MID_LEFT := 140.0       # 比赛中巡游带左界(终点线隐藏, 可跑满全程)
+Now show finisher only on game_end, hide on start/free:
+
+	if light: light.visible = false
+	if finisher_line: finisher_line.visible = false
+	countdown_label.text = ""
+	_hide_result()
+	if finisher_line: finisher_line.visible = false
+	if light:
+开奖时显示终点线：
+
+卡死了 还有个最大的bug 车轮没有转起来。 车轮的转速要和名次对应 你在随机的时候  粒子拖尾还是没在车屁股。
